@@ -75,8 +75,12 @@ export const useAPISpecStore = create<APISpecStore>()(
             // ============================================
 
             createSpec: (spec) => {
-                set({ currentSpec: spec });
-                get().saveToCache();
+                // 기존 캐시 모두 삭제 (1개만 유지)
+                set({
+                    currentSpec: spec,
+                    cachedSpecs: { [spec.id]: spec },
+                    changes: [] // 새 API 생성 시 히스토리도 초기화
+                });
                 get().addChange({
                     type: 'create',
                     target: 'specification',
@@ -372,12 +376,12 @@ export const useAPISpecStore = create<APISpecStore>()(
                 const current = get().currentSpec;
                 if (!current) return;
 
-                set((state) => ({
+                // 현재 spec만 캐시에 저장 (1개만 유지)
+                set({
                     cachedSpecs: {
-                        ...state.cachedSpecs,
                         [current.id]: current
                     }
-                }));
+                });
             },
 
             loadFromCache: (specId) => {
@@ -406,7 +410,17 @@ export const useAPISpecStore = create<APISpecStore>()(
             name: 'api-spec-storage',
             partialize: (state) => ({
                 cachedSpecs: state.cachedSpecs
-            })
+            }),
+            onRehydrateStorage: () => (state) => {
+                // LocalStorage에서 로드된 후 currentSpec 복원
+                if (state && !state.currentSpec) {
+                    const cachedSpecIds = Object.keys(state.cachedSpecs);
+                    if (cachedSpecIds.length > 0) {
+                        const firstSpec = state.cachedSpecs[cachedSpecIds[0]];
+                        state.currentSpec = firstSpec;
+                    }
+                }
+            }
         }
     )
 );

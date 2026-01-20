@@ -2,121 +2,158 @@
 
 import { useAPISpecStore } from "@/store/api-spec-store";
 import { mockAuthAPISpec } from "@/lib/mock-api-specs";
-import { SpecificationOverview } from "@/components/specification-overview";
-import { APIEndpointList } from "@/components/api-endpoint-list";
-import { EndpointDetailEditor } from "@/components/api-endpoint-detail-editor";
-import { SchemaDefinitionPanel } from "@/components/schema-definition-panel";
-import { APIGeneratorChat } from "@/components/api-generator-chat";
+import { APISpecificationView } from "@/components/api-specification-view";
 import { SpecificationManager } from "@/components/specification-manager";
 import { ChangeHistory } from "@/components/change-history";
+import { ChatPanel } from "@/components/chat-panel";
+import { Message } from "@/components/chat-message";
 import { Button } from "@/components/ui/button";
 import { useState, useEffect } from "react";
-import { FileJson, Plus, Sparkles } from "lucide-react";
+import { Menu, X } from "lucide-react";
 import { experimental_useObject as useObject } from "@ai-sdk/react";
-import { IntentType } from "@/lib/intent-classifier";
+import { IntentType, classifyIntent } from "@/lib/intent-classifier";
 import { z } from "zod";
 
 export default function Page() {
   const { currentSpec, createSpec } = useAPISpecStore();
-  const [selectedEndpointId, setSelectedEndpointId] = useState<string | null>(null);
-  const [showChat, setShowChat] = useState(false);
+  const [chatMessages, setChatMessages] = useState<Message[]>([]);
+  const [showSidebar, setShowSidebar] = useState(false);
 
   // LLM Integration
   const { object, submit, isLoading, error } = useObject({
     api: "/api/generate",
-    schema: z.any(), // Schema is handled server-side
+    schema: z.any(),
     onFinish: ({ object: result }) => {
       if (result) {
         createSpec(result as any);
-        setShowChat(false);
+
+        // Add assistant message
+        setChatMessages(prev => [
+          ...prev,
+          {
+            id: `msg-${Date.now()}`,
+            role: 'assistant',
+            content: `API 설계서 "${result.title}"를 생성했습니다!`,
+            timestamp: new Date()
+          }
+        ]);
       }
     }
   });
 
-  // Load mock spec on mount
+  // Load spec on mount
   useEffect(() => {
-    if (!currentSpec) {
+    const { cachedSpecs } = useAPISpecStore.getState();
+    const cachedSpecIds = Object.keys(cachedSpecs);
+
+    if (cachedSpecIds.length > 0) {
+      // 캐시에 저장된 첫 번째 (유일한) API 로드
+      const firstSpecId = cachedSpecIds[0];
+      const firstSpec = cachedSpecs[firstSpecId];
+
+      // currentSpec이 없으면 캐시에서 로드
+      if (!currentSpec && firstSpec) {
+        useAPISpecStore.setState({ currentSpec: firstSpec });
+      }
+    } else {
+      // 캐시가 비어있으면 Mock 데이터 로드
       createSpec(mockAuthAPISpec);
     }
   }, []);
 
-  // Auto-select first endpoint
-  useEffect(() => {
-    if (currentSpec && currentSpec.endpoints.length > 0 && !selectedEndpointId) {
-      setSelectedEndpointId(currentSpec.endpoints[0].id);
-    }
-  }, [currentSpec]);
-
   const handleGenerate = (prompt: string, intent: IntentType) => {
-    if (intent === IntentType.CREATE_API) {
-      submit({ prompt });
+    submit({ prompt });
+  };
+
+  const handleSendMessage = (message: string) => {
+    // Add user message
+    const userMessage: Message = {
+      id: `msg-${Date.now()}`,
+      role: 'user',
+      content: message,
+      timestamp: new Date()
+    };
+    setChatMessages(prev => [...prev, userMessage]);
+
+    // Classify intent and generate
+    const classification = classifyIntent(message);
+
+    if (classification.intent === IntentType.INVALID) {
+      // Add error message
+      setChatMessages(prev => [
+        ...prev,
+        {
+          id: `msg-${Date.now()}-error`,
+          role: 'assistant',
+          content: '이 도구는 API 설계서 제작 전용입니다.\n\n예시:\n- "로그인 API 만들어줘"\n- "회원가입 엔드포인트 추가해줘"',
+          timestamp: new Date()
+        }
+      ]);
+      return;
     }
-    // TODO: Handle other intents (ADD_ENDPOINT, MODIFY_ENDPOINT)
+
+    handleGenerate(message, classification.intent);
   };
 
   return (
-    <main className="flex min-h-screen flex-col items-center p-4 md:p-24 bg-muted/30">
-      {/* Header */}
-      <div className="z-10 w-full max-w-7xl mb-8">
-        <div className="flex items-center justify-between p-4 rounded-xl border bg-background shadow-sm">
-          <div className="flex items-center gap-3">
-            <FileJson className="w-8 h-8 text-primary" />
-            <div>
-              <h1 className="text-2xl font-bold">API 설계서 제작 도구</h1>
-              <p className="text-sm text-muted-foreground">
-                LLM 기반 REST API 설계 및 문서화
-              </p>
-            </div>
-          </div>
-          <Button onClick={() => setShowChat(!showChat)}>
-            <Sparkles className="w-4 h-4 mr-2" />
-            {showChat ? 'AI 닫기' : 'AI로 생성'}
-          </Button>
-        </div>
+    <div className="flex h-screen bg-muted/30">
+      {/* Left: Chat Panel */}
+      <div className="w-80 flex-shrink-0">
+        <ChatPanel
+          messages={chatMessages}
+          onSendMessage={handleSendMessage}
+          isLoading={isLoading}
+        />
       </div>
 
-      {/* Main Content */}
-      <div className="w-full max-w-7xl space-y-6">
-        {/* AI Chat */}
-        {showChat && (
-          <APIGeneratorChat
-            onGenerate={handleGenerate}
-            isLoading={isLoading}
-            error={error?.message}
+      {/* Right: Main Content */}
+      <main className="flex-1 overflow-y-auto relative">
+        {/* Hamburger Menu Button */}
+        <Button
+          onClick={() => setShowSidebar(!showSidebar)}
+          className="fixed top-4 right-4 z-50"
+          size="icon"
+          variant="outline"
+        >
+          {showSidebar ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+        </Button>
+
+        {/* Sidebar Overlay */}
+        {showSidebar && (
+          <div
+            className="fixed inset-0 bg-black/20 z-40"
+            onClick={() => setShowSidebar(false)}
           />
         )}
 
-        {/* Specification Overview */}
-        <SpecificationOverview />
-
-        {/* Two Column Layout */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left: Endpoint List */}
-          <div className="lg:col-span-1">
-            <APIEndpointList onSelectEndpoint={setSelectedEndpointId} />
-          </div>
-
-          {/* Right: Endpoint Detail */}
-          <div className="lg:col-span-2">
-            {selectedEndpointId ? (
-              <EndpointDetailEditor endpointId={selectedEndpointId} />
-            ) : (
-              <div className="p-12 text-center text-muted-foreground border-2 border-dashed rounded-xl">
-                엔드포인트를 선택하세요
-              </div>
-            )}
+        {/* Sidebar */}
+        <div
+          className={`fixed top-0 right-0 h-full w-96 bg-white shadow-2xl z-40 transform transition-transform duration-300 overflow-y-auto ${showSidebar ? 'translate-x-0' : 'translate-x-full'
+            }`}
+        >
+          <div className="p-6 space-y-6">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-bold">설정 & 히스토리</h2>
+              <Button
+                onClick={() => setShowSidebar(false)}
+                size="icon"
+                variant="ghost"
+              >
+                <X className="w-5 h-5" />
+              </Button>
+            </div>
+            <SpecificationManager />
+            <ChangeHistory />
           </div>
         </div>
 
-        {/* Schema Definitions */}
-        <SchemaDefinitionPanel />
-
-        {/* Bottom Row: Manager and History */}
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <SpecificationManager />
-          <ChangeHistory />
+        {/* Main Content Area */}
+        <div className="flex min-h-full flex-col items-center p-4 md:p-8">
+          <div className="w-full max-w-6xl">
+            <APISpecificationView />
+          </div>
         </div>
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }

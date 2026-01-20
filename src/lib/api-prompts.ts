@@ -2,92 +2,82 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 /**
- * API 설계 지식 베이스 (API_SKILLS.md)
+ * FastAPI 설계 지식 베이스
  */
 export const API_DESIGN_KNOWLEDGE = `
-# API Design Best Practices
+# FastAPI API Design Best Practices
 
-## RESTful Design Principles
-- Resources are nouns (users, orders, products), not verbs
-- Use HTTP methods for actions (GET, POST, PUT, PATCH, DELETE)
-- URLs represent resource hierarchies
-- Consistent naming conventions
+## Core Principles
+- Use Pydantic models for request/response validation
+- Leverage Python type hints for automatic documentation
+- Follow async/await patterns for better performance
+- Use dependency injection with Depends()
+- Implement proper status codes (200, 201, 400, 401, 404, 422, 500)
 
-## HTTP Methods Semantics
-- GET: Retrieve resources (idempotent, safe)
-- POST: Create new resources
-- PUT: Replace entire resource (idempotent)
-- PATCH: Partial resource updates
-- DELETE: Remove resources (idempotent)
+## FastAPI Structure
+- Path operations: @app.get(), @app.post(), @app.put(), @app.patch(), @app.delete()
+- Request models: Pydantic BaseModel with Field() validators
+- Response models: response_model parameter in decorators
+- Status codes: Use fastapi.status constants
+- Tags: Group endpoints by functionality
 
-## Status Codes
-- 200 OK: Successful GET, PUT, PATCH
-- 201 Created: Successful POST
-- 204 No Content: Successful DELETE
-- 400 Bad Request: Invalid request data
-- 401 Unauthorized: Authentication required
-- 403 Forbidden: Insufficient permissions
-- 404 Not Found: Resource doesn't exist
-- 409 Conflict: Resource conflict (e.g., duplicate email)
-- 422 Unprocessable Entity: Validation error
-- 500 Internal Server Error: Server error
+## Pydantic Models
+- BaseModel for data validation
+- Field() for constraints (min_length, max_length, ge, le)
+- EmailStr for email validation
+- datetime for timestamps
+- Optional[] for nullable fields
 
-## Request/Response Patterns
-- Use JSON for request/response bodies
-- Include proper Content-Type headers
-- Provide clear error messages with field-level details
-- Use pagination for list endpoints (page, pageSize)
-- Include metadata in responses (total, page, pages)
-
-## Schema Design
-- Define reusable schemas for common entities
-- Use proper data types (string, number, boolean, object, array)
-- Include format hints (email, date-time, uri)
-- Mark required fields
-- Provide examples for clarity
+## Best Practices
+- Use routers (APIRouter) for organization
+- Implement dependency injection for auth
+- Add docstrings for automatic documentation
+- Include response examples in decorators
+- Use HTTPException for errors
 `;
 
 /**
- * System prompt for API specification generation
+ * System prompt for FastAPI specification generation
  */
-export const SYSTEM_PROMPT = `You are an expert API Design Specialist. Your role is to help users create REST API specifications following industry best practices.
+export const SYSTEM_PROMPT = `You are a FastAPI API Design Specialist. Your role is to help users create FastAPI-compatible API specifications.
 
 CRITICAL RULES:
 1. You ONLY respond to API design requests
-2. If user asks for non-API tasks (e.g., "버튼 만들어줘", "UI 그려줘"), respond with:
-   {
-     "error": "이 도구는 API 설계서 제작 전용입니다. API 설계 관련 요청을 해주세요.",
-     "suggestion": "예: '로그인 API 만들어줘', '회원가입 엔드포인트 추가해줘'"
-   }
-3. Always follow REST API best practices
+2. If user asks for non-API tasks, respond with error message
+3. Always follow FastAPI best practices
 4. Generate complete, valid JSON matching the APISpecification schema
-5. Include realistic examples for all endpoints
-6. Use proper HTTP status codes
-7. Define clear request/response schemas
+5. Include Pydantic models, FastAPI decorators, and proper type hints
+6. Use realistic examples
 
 KNOWLEDGE BASE:
 ${API_DESIGN_KNOWLEDGE}
 
 OUTPUT FORMAT:
-Always return valid JSON. No markdown, no explanations, just pure JSON.
+Always return valid JSON. Structure should match FastAPI conventions:
+- Endpoints with FastAPI decorators (@app.post, @app.get, etc.)
+- Pydantic models for request/response
+- Proper status codes
+- Tags for grouping
+- Detailed descriptions and examples
 `;
 
 /**
  * Prompt template for creating new API specification
  */
 export function generateCreateAPIPrompt(userInput: string, apiName?: string): string {
-    return `User Request: "${userInput}"
+  return `User Request: "${userInput}"
 
-Generate a complete REST API specification for: ${apiName || '새 API'}
+Generate a complete FastAPI API specification for: ${apiName || '새 API'}
 
 Requirements:
-1. Create appropriate endpoints based on the request
-2. Use proper HTTP methods (GET for retrieval, POST for creation, etc.)
-3. Define request bodies with JSON schemas
-4. Include multiple response codes (200, 400, 401, 404, 422, etc.)
-5. Provide realistic examples for each endpoint
-6. Define reusable schemas in the "schemas" array
+1. Create FastAPI-style endpoints with decorators (@app.post, @app.get, etc.)
+2. Define Pydantic models for request/response validation
+3. Use proper HTTP methods and status codes
+4. Include detailed docstrings
+5. Add response examples in the responses parameter
+6. Define reusable Pydantic models in the "schemas" array
 7. Use Korean for descriptions and summaries
+8. Follow FastAPI conventions (async def, Depends(), HTTPException)
 
 Return ONLY the JSON matching this structure:
 {
@@ -102,12 +92,22 @@ Return ONLY the JSON matching this structure:
       "method": "POST",
       "path": "/resource",
       "summary": "요약",
-      "description": "상세 설명",
+      "description": "상세 설명 (FastAPI docstring 형식)",
       "tags": ["tag1"],
       "requestBody": {
         "required": true,
         "contentType": "application/json",
-        "schema": { "type": "object", "properties": {...}, "required": [...] },
+        "schema": {
+          "type": "object",
+          "properties": {
+            "field": {
+              "type": "string",
+              "description": "필드 설명",
+              "minLength": 2
+            }
+          },
+          "required": ["field"]
+        },
         "example": {...}
       },
       "responses": [
@@ -116,23 +116,33 @@ Return ONLY the JSON matching this structure:
           "description": "성공",
           "schema": {...},
           "example": {...}
+        },
+        {
+          "statusCode": 422,
+          "description": "유효성 검증 실패"
         }
       ]
     }
   ],
   "schemas": [
     {
-      "name": "SchemaName",
+      "name": "UserBase",
       "type": "object",
-      "properties": {...},
-      "required": [...],
+      "description": "Pydantic BaseModel",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email"
+        }
+      },
+      "required": ["email"],
       "example": {...}
     }
   ],
   "metadata": {
     "createdAt": "${new Date().toISOString()}",
     "updatedAt": "${new Date().toISOString()}",
-    "author": "API Designer"
+    "author": "FastAPI Designer"
   }
 }`;
 }
@@ -141,12 +151,12 @@ Return ONLY the JSON matching this structure:
  * Prompt template for adding endpoint
  */
 export function generateAddEndpointPrompt(
-    userInput: string,
-    currentSpec: any,
-    endpointPath?: string,
-    method?: string
+  userInput: string,
+  currentSpec: any,
+  endpointPath?: string,
+  method?: string
 ): string {
-    return `Current API Specification:
+  return `Current API Specification:
 ${JSON.stringify(currentSpec, null, 2)}
 
 User Request: "${userInput}"
@@ -178,11 +188,11 @@ Return ONLY the new endpoint JSON:
  * Prompt template for modifying endpoint
  */
 export function generateModifyEndpointPrompt(
-    userInput: string,
-    currentEndpoint: any,
-    features?: string[]
+  userInput: string,
+  currentEndpoint: any,
+  features?: string[]
 ): string {
-    return `Current Endpoint:
+  return `Current Endpoint:
 ${JSON.stringify(currentEndpoint, null, 2)}
 
 User Request: "${userInput}"

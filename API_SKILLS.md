@@ -1,528 +1,371 @@
 ---
-name: api-design-principles
-description: Master REST and GraphQL API design principles to build intuitive, scalable, and maintainable APIs that delight developers. Use when designing new APIs, reviewing API specifications, or establishing API design standards.
+name: fastapi-design-principles
+description: FastAPI API design principles to build high-performance, auto-documented APIs with Python type hints and async support.
 ---
 
-# API Design Principles
+# FastAPI API Design Principles
 
-Master REST and GraphQL API design principles to build intuitive, scalable, and maintainable APIs that delight developers and stand the test of time.
+FastAPI 기반 REST API 설계 가이드 - 타입 힌트, 자동 문서화, 비동기 처리를 활용한 고성능 API 개발
 
-## When to Use This Skill
+## FastAPI 핵심 개념
 
-- Designing new REST or GraphQL APIs
-- Refactoring existing APIs for better usability
-- Establishing API design standards for your team
-- Reviewing API specifications before implementation
-- Migrating between API paradigms (REST to GraphQL, etc.)
-- Creating developer-friendly API documentation
-- Optimizing APIs for specific use cases (mobile, third-party integrations)
-
-## Core Concepts
-
-### 1. RESTful Design Principles
-
-**Resource-Oriented Architecture**
-
-- Resources are nouns (users, orders, products), not verbs
-- Use HTTP methods for actions (GET, POST, PUT, PATCH, DELETE)
-- URLs represent resource hierarchies
-- Consistent naming conventions
-
-**HTTP Methods Semantics:**
-
-- `GET`: Retrieve resources (idempotent, safe)
-- `POST`: Create new resources
-- `PUT`: Replace entire resource (idempotent)
-- `PATCH`: Partial resource updates
-- `DELETE`: Remove resources (idempotent)
-
-### 2. GraphQL Design Principles
-
-**Schema-First Development**
-
-- Types define your domain model
-- Queries for reading data
-- Mutations for modifying data
-- Subscriptions for real-time updates
-
-**Query Structure:**
-
-- Clients request exactly what they need
-- Single endpoint, multiple operations
-- Strongly typed schema
-- Introspection built-in
-
-### 3. API Versioning Strategies
-
-**URL Versioning:**
-
-```
-/api/v1/users
-/api/v2/users
-```
-
-**Header Versioning:**
-
-```
-Accept: application/vnd.api+json; version=1
-```
-
-**Query Parameter Versioning:**
-
-```
-/api/users?version=1
-```
-
-## REST API Design Patterns
-
-### Pattern 1: Resource Collection Design
+### 1. Pydantic Models (데이터 검증)
 
 ```python
-# Good: Resource-oriented endpoints
-GET    /api/users              # List users (with pagination)
-POST   /api/users              # Create user
-GET    /api/users/{id}         # Get specific user
-PUT    /api/users/{id}         # Replace user
-PATCH  /api/users/{id}         # Update user fields
-DELETE /api/users/{id}         # Delete user
+from pydantic import BaseModel, Field, EmailStr
+from typing import Optional
+from datetime import datetime
 
-# Nested resources
-GET    /api/users/{id}/orders  # Get user's orders
-POST   /api/users/{id}/orders  # Create order for user
-
-# Bad: Action-oriented endpoints (avoid)
-POST   /api/createUser
-POST   /api/getUserById
-POST   /api/deleteUser
+class UserBase(BaseModel):
+    email: EmailStr
+    name: str = Field(..., min_length=2, max_length=50)
+    
+class UserCreate(UserBase):
+    password: str = Field(..., min_length=8)
+    
+class UserResponse(UserBase):
+    id: str
+    created_at: datetime
+    
+    class Config:
+        from_attributes = True
 ```
 
-### Pattern 2: Pagination and Filtering
+### 2. Path Operations (라우트 정의)
 
 ```python
-from typing import List, Optional
-from pydantic import BaseModel, Field
+from fastapi import FastAPI, HTTPException, status, Depends
+from typing import List
+
+app = FastAPI(
+    title="사용자 인증 API",
+    version="1.0.0",
+    description="사용자 인증 및 권한 관리 API"
+)
+
+@app.post(
+    "/auth/login",
+    response_model=AuthResponse,
+    status_code=status.HTTP_200_OK,
+    summary="사용자 로그인",
+    description="이메일과 비밀번호로 사용자 인증 후 JWT 토큰 발급",
+    tags=["auth"]
+)
+async def login(credentials: LoginRequest):
+    """
+    사용자 로그인
+    
+    - **email**: 사용자 이메일
+    - **password**: 사용자 비밀번호
+    
+    Returns:
+        AuthResponse: JWT 토큰과 사용자 정보
+    """
+    # 로직 구현
+    pass
+```
+
+### 3. Response Models & Status Codes
+
+```python
+from fastapi import status
+from fastapi.responses import JSONResponse
+
+# 성공 응답
+@app.post("/users", status_code=status.HTTP_201_CREATED)
+async def create_user(user: UserCreate) -> UserResponse:
+    pass
+
+# 에러 응답
+@app.get("/users/{user_id}")
+async def get_user(user_id: str):
+    user = await fetch_user(user_id)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={
+                "error": "NotFound",
+                "message": f"User {user_id} not found"
+            }
+        )
+    return user
+```
+
+## FastAPI 베스트 프랙티스
+
+### 1. 라우터 구조화
+
+```python
+from fastapi import APIRouter
+
+# auth.py
+auth_router = APIRouter(prefix="/auth", tags=["auth"])
+
+@auth_router.post("/login", response_model=AuthResponse)
+async def login(credentials: LoginRequest):
+    pass
+
+@auth_router.post("/signup", response_model=UserResponse)
+async def signup(user: UserCreate):
+    pass
+
+# main.py
+app = FastAPI()
+app.include_router(auth_router, prefix="/api/v1")
+```
+
+### 2. Dependency Injection
+
+```python
+from fastapi import Depends, Header, HTTPException
+
+async def get_current_user(
+    authorization: str = Header(..., description="Bearer token")
+) -> User:
+    if not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Invalid token")
+    token = authorization.split(" ")[1]
+    user = await verify_token(token)
+    return user
+
+@app.get("/users/me", response_model=UserResponse)
+async def get_my_profile(
+    current_user: User = Depends(get_current_user)
+):
+    return current_user
+```
+
+### 3. Request Validation
+
+```python
+from pydantic import BaseModel, Field, validator
+from typing import Optional
+
+class LoginRequest(BaseModel):
+    email: EmailStr = Field(..., description="사용자 이메일")
+    password: str = Field(..., min_length=8, description="비밀번호")
+    
+    @validator('password')
+    def validate_password(cls, v):
+        if not any(c.isupper() for c in v):
+            raise ValueError('비밀번호는 대문자를 포함해야 합니다')
+        return v
 
 class PaginationParams(BaseModel):
-    page: int = Field(1, ge=1, description="Page number")
-    page_size: int = Field(20, ge=1, le=100, description="Items per page")
+    page: int = Field(1, ge=1, description="페이지 번호")
+    page_size: int = Field(20, ge=1, le=100, description="페이지당 항목 수")
+```
 
-class FilterParams(BaseModel):
-    status: Optional[str] = None
-    created_after: Optional[str] = None
-    search: Optional[str] = None
+### 4. Response Models
 
-class PaginatedResponse(BaseModel):
-    items: List[dict]
+```python
+from typing import List, Generic, TypeVar
+from pydantic import BaseModel
+
+T = TypeVar('T')
+
+class PaginatedResponse(BaseModel, Generic[T]):
+    items: List[T]
     total: int
     page: int
     page_size: int
-    pages: int
-
+    
     @property
-    def has_next(self) -> bool:
-        return self.page < self.pages
+    def pages(self) -> int:
+        return (self.total + self.page_size - 1) // self.page_size
 
-    @property
-    def has_prev(self) -> bool:
-        return self.page > 1
-
-# FastAPI endpoint example
-from fastapi import FastAPI, Query, Depends
-
-app = FastAPI()
-
-@app.get("/api/users", response_model=PaginatedResponse)
+@app.get("/users", response_model=PaginatedResponse[UserResponse])
 async def list_users(
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-    status: Optional[str] = Query(None),
-    search: Optional[str] = Query(None)
+    page: int = 1,
+    page_size: int = 20
 ):
-    # Apply filters
-    query = build_query(status=status, search=search)
-
-    # Count total
-    total = await count_users(query)
-
-    # Fetch page
-    offset = (page - 1) * page_size
-    users = await fetch_users(query, limit=page_size, offset=offset)
-
+    users = await fetch_users(page, page_size)
+    total = await count_users()
     return PaginatedResponse(
         items=users,
         total=total,
         page=page,
-        page_size=page_size,
-        pages=(total + page_size - 1) // page_size
+        page_size=page_size
     )
 ```
 
-### Pattern 3: Error Handling and Status Codes
+### 5. Error Handling
 
 ```python
 from fastapi import HTTPException, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 class ErrorResponse(BaseModel):
     error: str
     message: str
     details: Optional[dict] = None
-    timestamp: str
-    path: str
 
-class ValidationErrorDetail(BaseModel):
-    field: str
-    message: str
-    value: Any
-
-# Consistent error responses
-STATUS_CODES = {
-    "success": 200,
-    "created": 201,
-    "no_content": 204,
-    "bad_request": 400,
-    "unauthorized": 401,
-    "forbidden": 403,
-    "not_found": 404,
-    "conflict": 409,
-    "unprocessable": 422,
-    "internal_error": 500
-}
-
-def raise_not_found(resource: str, id: str):
-    raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail={
-            "error": "NotFound",
-            "message": f"{resource} not found",
-            "details": {"id": id}
-        }
+@app.exception_handler(HTTPException)
+async def http_exception_handler(request, exc):
+    return JSONResponse(
+        status_code=exc.status_code,
+        content=ErrorResponse(
+            error=exc.__class__.__name__,
+            message=str(exc.detail),
+        ).dict()
     )
-
-def raise_validation_error(errors: List[ValidationErrorDetail]):
-    raise HTTPException(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        detail={
-            "error": "ValidationError",
-            "message": "Request validation failed",
-            "details": {"errors": [e.dict() for e in errors]}
-        }
-    )
-
-# Example usage
-@app.get("/api/users/{user_id}")
-async def get_user(user_id: str):
-    user = await fetch_user(user_id)
-    if not user:
-        raise_not_found("User", user_id)
-    return user
 ```
 
-### Pattern 4: HATEOAS (Hypermedia as the Engine of Application State)
+## 완전한 FastAPI 예시
 
 ```python
-class UserResponse(BaseModel):
-    id: str
-    name: str
-    email: str
-    _links: dict
+from fastapi import FastAPI, HTTPException, status, Depends
+from pydantic import BaseModel, EmailStr, Field
+from typing import List, Optional
+from datetime import datetime
 
-    @classmethod
-    def from_user(cls, user: User, base_url: str):
-        return cls(
-            id=user.id,
-            name=user.name,
-            email=user.email,
-            _links={
-                "self": {"href": f"{base_url}/api/users/{user.id}"},
-                "orders": {"href": f"{base_url}/api/users/{user.id}/orders"},
-                "update": {
-                    "href": f"{base_url}/api/users/{user.id}",
-                    "method": "PATCH"
-                },
-                "delete": {
-                    "href": f"{base_url}/api/users/{user.id}",
-                    "method": "DELETE"
+# ============================================
+# Pydantic Models
+# ============================================
+
+class UserBase(BaseModel):
+    email: EmailStr
+    name: str = Field(..., min_length=2, max_length=50)
+
+class UserCreate(UserBase):
+    password: str = Field(..., min_length=8)
+
+class UserResponse(UserBase):
+    id: str
+    created_at: datetime
+    updated_at: datetime
+    
+    class Config:
+        from_attributes = True
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str
+
+class AuthResponse(BaseModel):
+    token: str
+    expires_in: int
+    user: UserResponse
+
+# ============================================
+# FastAPI App
+# ============================================
+
+app = FastAPI(
+    title="사용자 인증 API",
+    version="1.0.0",
+    description="사용자 인증 및 권한 관리를 위한 RESTful API"
+)
+
+# ============================================
+# Endpoints
+# ============================================
+
+@app.post(
+    "/api/v1/auth/login",
+    response_model=AuthResponse,
+    status_code=status.HTTP_200_OK,
+    summary="사용자 로그인",
+    description="이메일과 비밀번호로 사용자 인증 후 JWT 토큰 발급",
+    tags=["auth"],
+    responses={
+        200: {
+            "description": "로그인 성공",
+            "content": {
+                "application/json": {
+                    "example": {
+                        "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+                        "expires_in": 3600,
+                        "user": {
+                            "id": "user-123",
+                            "email": "user@example.com",
+                            "name": "홍길동",
+                            "created_at": "2026-01-20T12:00:00Z",
+                            "updated_at": "2026-01-20T12:00:00Z"
+                        }
+                    }
                 }
             }
-        )
-```
-
-## GraphQL Design Patterns
-
-### Pattern 1: Schema Design
-
-```graphql
-# schema.graphql
-
-# Clear type definitions
-type User {
-  id: ID!
-  email: String!
-  name: String!
-  createdAt: DateTime!
-
-  # Relationships
-  orders(first: Int = 20, after: String, status: OrderStatus): OrderConnection!
-
-  profile: UserProfile
-}
-
-type Order {
-  id: ID!
-  status: OrderStatus!
-  total: Money!
-  items: [OrderItem!]!
-  createdAt: DateTime!
-
-  # Back-reference
-  user: User!
-}
-
-# Pagination pattern (Relay-style)
-type OrderConnection {
-  edges: [OrderEdge!]!
-  pageInfo: PageInfo!
-  totalCount: Int!
-}
-
-type OrderEdge {
-  node: Order!
-  cursor: String!
-}
-
-type PageInfo {
-  hasNextPage: Boolean!
-  hasPreviousPage: Boolean!
-  startCursor: String
-  endCursor: String
-}
-
-# Enums for type safety
-enum OrderStatus {
-  PENDING
-  CONFIRMED
-  SHIPPED
-  DELIVERED
-  CANCELLED
-}
-
-# Custom scalars
-scalar DateTime
-scalar Money
-
-# Query root
-type Query {
-  user(id: ID!): User
-  users(first: Int = 20, after: String, search: String): UserConnection!
-
-  order(id: ID!): Order
-}
-
-# Mutation root
-type Mutation {
-  createUser(input: CreateUserInput!): CreateUserPayload!
-  updateUser(input: UpdateUserInput!): UpdateUserPayload!
-  deleteUser(id: ID!): DeleteUserPayload!
-
-  createOrder(input: CreateOrderInput!): CreateOrderPayload!
-}
-
-# Input types for mutations
-input CreateUserInput {
-  email: String!
-  name: String!
-  password: String!
-}
-
-# Payload types for mutations
-type CreateUserPayload {
-  user: User
-  errors: [Error!]
-}
-
-type Error {
-  field: String
-  message: String!
-}
-```
-
-### Pattern 2: Resolver Design
-
-```python
-from typing import Optional, List
-from ariadne import QueryType, MutationType, ObjectType
-from dataclasses import dataclass
-
-query = QueryType()
-mutation = MutationType()
-user_type = ObjectType("User")
-
-@query.field("user")
-async def resolve_user(obj, info, id: str) -> Optional[dict]:
-    """Resolve single user by ID."""
-    return await fetch_user_by_id(id)
-
-@query.field("users")
-async def resolve_users(
-    obj,
-    info,
-    first: int = 20,
-    after: Optional[str] = None,
-    search: Optional[str] = None
-) -> dict:
-    """Resolve paginated user list."""
-    # Decode cursor
-    offset = decode_cursor(after) if after else 0
-
-    # Fetch users
-    users = await fetch_users(
-        limit=first + 1,  # Fetch one extra to check hasNextPage
-        offset=offset,
-        search=search
-    )
-
-    # Pagination
-    has_next = len(users) > first
-    if has_next:
-        users = users[:first]
-
-    edges = [
-        {
-            "node": user,
-            "cursor": encode_cursor(offset + i)
-        }
-        for i, user in enumerate(users)
-    ]
-
-    return {
-        "edges": edges,
-        "pageInfo": {
-            "hasNextPage": has_next,
-            "hasPreviousPage": offset > 0,
-            "startCursor": edges[0]["cursor"] if edges else None,
-            "endCursor": edges[-1]["cursor"] if edges else None
         },
-        "totalCount": await count_users(search=search)
+        401: {"description": "인증 실패"},
+        422: {"description": "유효성 검증 실패"}
     }
+)
+async def login(credentials: LoginRequest):
+    """
+    사용자 로그인
+    
+    이메일과 비밀번호로 사용자를 인증하고 JWT 토큰을 발급합니다.
+    
+    - **email**: 사용자 이메일 주소
+    - **password**: 사용자 비밀번호 (최소 8자)
+    """
+    # 구현 로직
+    pass
 
-@user_type.field("orders")
-async def resolve_user_orders(user: dict, info, first: int = 20) -> dict:
-    """Resolve user's orders (N+1 prevention with DataLoader)."""
-    # Use DataLoader to batch requests
-    loader = info.context["loaders"]["orders_by_user"]
-    orders = await loader.load(user["id"])
+@app.post(
+    "/api/v1/auth/signup",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="사용자 회원가입",
+    tags=["auth"],
+    responses={
+        201: {"description": "회원가입 성공"},
+        409: {"description": "이미 존재하는 이메일"},
+        422: {"description": "유효성 검증 실패"}
+    }
+)
+async def signup(user: UserCreate):
+    """사용자 회원가입"""
+    pass
 
-    return paginate_orders(orders, first)
-
-@mutation.field("createUser")
-async def resolve_create_user(obj, info, input: dict) -> dict:
-    """Create new user."""
-    try:
-        # Validate input
-        validate_user_input(input)
-
-        # Create user
-        user = await create_user(
-            email=input["email"],
-            name=input["name"],
-            password=hash_password(input["password"])
-        )
-
-        return {
-            "user": user,
-            "errors": []
-        }
-    except ValidationError as e:
-        return {
-            "user": None,
-            "errors": [{"field": e.field, "message": e.message}]
-        }
+@app.get(
+    "/api/v1/users/me",
+    response_model=UserResponse,
+    summary="내 정보 조회",
+    tags=["users"],
+    responses={
+        200: {"description": "조회 성공"},
+        401: {"description": "인증되지 않음"}
+    }
+)
+async def get_my_profile(
+    current_user: User = Depends(get_current_user)
+):
+    """현재 로그인한 사용자의 정보 조회"""
+    return current_user
 ```
 
-### Pattern 3: DataLoader (N+1 Problem Prevention)
+## FastAPI 자동 문서화
 
-```python
-from aiodataloader import DataLoader
-from typing import List, Optional
+FastAPI는 자동으로 다음을 생성합니다:
 
-class UserLoader(DataLoader):
-    """Batch load users by ID."""
+- **Swagger UI**: `/docs`
+- **ReDoc**: `/redoc`
+- **OpenAPI JSON**: `/openapi.json`
 
-    async def batch_load_fn(self, user_ids: List[str]) -> List[Optional[dict]]:
-        """Load multiple users in single query."""
-        users = await fetch_users_by_ids(user_ids)
+## 주요 차이점 (REST vs FastAPI)
 
-        # Map results back to input order
-        user_map = {user["id"]: user for user in users}
-        return [user_map.get(user_id) for user_id in user_ids]
+| 항목 | 일반 REST | FastAPI |
+|------|-----------|---------|
+| 타입 검증 | 수동 | 자동 (Pydantic) |
+| 문서화 | 수동 | 자동 (OpenAPI) |
+| 비동기 | 선택 | 기본 지원 |
+| 성능 | 보통 | 매우 빠름 |
+| 의존성 주입 | 수동 | Depends() |
 
-class OrdersByUserLoader(DataLoader):
-    """Batch load orders by user ID."""
+## 권장 구조
 
-    async def batch_load_fn(self, user_ids: List[str]) -> List[List[dict]]:
-        """Load orders for multiple users in single query."""
-        orders = await fetch_orders_by_user_ids(user_ids)
-
-        # Group orders by user_id
-        orders_by_user = {}
-        for order in orders:
-            user_id = order["user_id"]
-            if user_id not in orders_by_user:
-                orders_by_user[user_id] = []
-            orders_by_user[user_id].append(order)
-
-        # Return in input order
-        return [orders_by_user.get(user_id, []) for user_id in user_ids]
-
-# Context setup
-def create_context():
-    return {
-        "loaders": {
-            "user": UserLoader(),
-            "orders_by_user": OrdersByUserLoader()
-        }
-    }
 ```
-
-## Best Practices
-
-### REST APIs
-
-1. **Consistent Naming**: Use plural nouns for collections (`/users`, not `/user`)
-2. **Stateless**: Each request contains all necessary information
-3. **Use HTTP Status Codes Correctly**: 2xx success, 4xx client errors, 5xx server errors
-4. **Version Your API**: Plan for breaking changes from day one
-5. **Pagination**: Always paginate large collections
-6. **Rate Limiting**: Protect your API with rate limits
-7. **Documentation**: Use OpenAPI/Swagger for interactive docs
-
-### GraphQL APIs
-
-1. **Schema First**: Design schema before writing resolvers
-2. **Avoid N+1**: Use DataLoaders for efficient data fetching
-3. **Input Validation**: Validate at schema and resolver levels
-4. **Error Handling**: Return structured errors in mutation payloads
-5. **Pagination**: Use cursor-based pagination (Relay spec)
-6. **Deprecation**: Use `@deprecated` directive for gradual migration
-7. **Monitoring**: Track query complexity and execution time
-
-## Common Pitfalls
-
-- **Over-fetching/Under-fetching (REST)**: Fixed in GraphQL but requires DataLoaders
-- **Breaking Changes**: Version APIs or use deprecation strategies
-- **Inconsistent Error Formats**: Standardize error responses
-- **Missing Rate Limits**: APIs without limits are vulnerable to abuse
-- **Poor Documentation**: Undocumented APIs frustrate developers
-- **Ignoring HTTP Semantics**: POST for idempotent operations breaks expectations
-- **Tight Coupling**: API structure shouldn't mirror database schema
-
-## Resources
-
-- **references/rest-best-practices.md**: Comprehensive REST API design guide
-- **references/graphql-schema-design.md**: GraphQL schema patterns and anti-patterns
-- **references/api-versioning-strategies.md**: Versioning approaches and migration paths
-- **assets/rest-api-template.py**: FastAPI REST API template
-- **assets/graphql-schema-template.graphql**: Complete GraphQL schema example
-- **assets/api-design-checklist.md**: Pre-implementation review checklist
-- **scripts/openapi-generator.py**: Generate OpenAPI specs from code
+app/
+├── main.py              # FastAPI 앱
+├── models/
+│   ├── user.py         # Pydantic models
+│   └── auth.py
+├── routers/
+│   ├── auth.py         # 라우터
+│   └── users.py
+├── dependencies.py      # 공통 의존성
+└── schemas/            # Response schemas
+```

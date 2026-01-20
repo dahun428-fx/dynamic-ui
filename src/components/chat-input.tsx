@@ -1,113 +1,106 @@
-"use client";
-
-import * as React from "react";
-import { ArrowUp, StopCircle } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
-import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
+import { memo, useState, useCallback, useRef, useEffect } from 'react';
+import { cn } from '@/lib/utils';
+import { Send } from 'lucide-react';
 
 interface ChatInputProps {
-    onSubmit: (value: string) => void;
-    isLoading: boolean;
-    stop?: () => void;
+    onSend: (message: string) => void;
+    disabled?: boolean;
+    isLoading?: boolean;
     placeholder?: string;
 }
 
-export function ChatInput({
-    onSubmit,
-    isLoading,
-    stop,
-    placeholder = "Describe the UI you want to generate...",
+const INPUT_MAX_HEIGHT = 34;
+const MAX_LINES = 3;
+
+export const ChatInput = memo(function ChatInput({
+    onSend,
+    disabled = false,
+    isLoading = false,
+    placeholder = '무엇이든 물어보세요',
 }: ChatInputProps) {
-    const [input, setInput] = React.useState("");
-    const textareaRef = React.useRef<HTMLTextAreaElement>(null);
+    const [value, setValue] = useState('');
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-    const adjustHeight = () => {
-        const textarea = textareaRef.current;
-        if (textarea) {
-            textarea.style.height = "auto";
-            textarea.style.height = `${Math.min(textarea.scrollHeight, 200)}px`;
-        }
+    const resizeTextarea = useCallback((el: HTMLTextAreaElement) => {
+        const lineHeight = parseFloat(getComputedStyle(el).lineHeight || '22');
+        const maxHeight = lineHeight * MAX_LINES;
+
+        el.style.height = `${INPUT_MAX_HEIGHT}px`;
+        const nextHeight = Math.min(el.scrollHeight, maxHeight);
+        el.style.height = `${nextHeight}px`;
+        el.style.maxHeight = `${maxHeight}px`;
+    }, []);
+
+    useEffect(() => {
+        if (textareaRef.current) resizeTextarea(textareaRef.current);
+    }, [resizeTextarea]);
+
+    const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        setValue(e.target.value);
+        resizeTextarea(e.target);
     };
 
-    React.useEffect(() => {
-        adjustHeight();
-    }, [input]);
-
-    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if (e.key === "Enter" && !e.shiftKey) {
-            e.preventDefault();
-            handleSubmit();
-        }
-    };
-
-    const handleSubmit = () => {
-        if (!input.trim()) return;
-        onSubmit(input);
-        setInput("");
+    const handleSubmit = useCallback(() => {
+        if (!value.trim() || disabled || isLoading) return;
+        onSend(value.trim());
+        setValue('');
         if (textareaRef.current) {
-            textareaRef.current.style.height = "auto";
+            textareaRef.current.style.height = `${INPUT_MAX_HEIGHT}px`;
         }
-    };
+    }, [value, disabled, isLoading, onSend]);
+
+    const handleKeyDown = useCallback(
+        (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSubmit();
+            }
+        },
+        [handleSubmit]
+    );
+
+    const isValid = value.trim().length > 0;
 
     return (
-        <div className="relative w-full max-w-2xl mx-auto">
-            <div className="relative flex items-end w-full p-2 overflow-hidden transition-all border rounded-2xl bg-background focus-within:ring-1 focus-within:ring-ring border-input shadow-sm">
+        <div className="border-t bg-white p-4">
+            <div
+                className={cn(
+                    'relative flex min-h-[44px] items-end gap-2 rounded-lg border bg-white px-3 py-2',
+                    isValid && !disabled && !isLoading ? 'border-primary' : 'border-gray-200'
+                )}
+            >
                 <textarea
                     ref={textareaRef}
-                    value={input}
-                    onChange={(e) => setInput(e.target.value)}
+                    value={value}
+                    onChange={handleInput}
                     onKeyDown={handleKeyDown}
                     placeholder={placeholder}
+                    disabled={disabled || isLoading}
                     rows={1}
-                    className="flex-1 w-full min-h-[40px] px-3 py-3 text-sm resize-none bg-transparent border-0 placeholder:text-muted-foreground focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 scrollbar-hide"
-                    style={{ maxHeight: "200px" }}
+                    autoComplete="off"
+                    className={cn(
+                        'h-auto w-full resize-none bg-white text-sm leading-[22px] text-black',
+                        'placeholder:text-gray-400 focus:outline-none',
+                        'overflow-y-auto scrollbar-hide',
+                        'disabled:cursor-not-allowed disabled:opacity-50'
+                    )}
                 />
-                <div className="flex pb-1 pl-2">
-                    <AnimatePresence mode="wait">
-                        {isLoading ? (
-                            <motion.div
-                                key="stop"
-                                initial={{ opacity: 0, scale: 0.8 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0.8 }}
-                            >
-                                <Button
-                                    size="icon"
-                                    variant="ghost"
-                                    className="rounded-full w-8 h-8 hover:bg-destructive/10 text-destructive"
-                                    onClick={stop}
-                                >
-                                    <StopCircle className="w-5 h-5" />
-                                    <span className="sr-only">Stop generating</span>
-                                </Button>
-                            </motion.div>
-                        ) : (
-                            <motion.div
-                                key="submit"
-                                initial={{ opacity: 0, scale: 0.8 }}
-                                animate={{ opacity: 1, scale: 1 }}
-                                exit={{ opacity: 0, scale: 0.8 }}
-                            >
-                                <Button
-                                    size="icon"
-                                    className={cn(
-                                        "rounded-full w-8 h-8 transition-colors",
-                                        input.trim()
-                                            ? "bg-primary text-primary-foreground"
-                                            : "bg-muted text-muted-foreground hover:bg-muted"
-                                    )}
-                                    disabled={!input.trim()}
-                                    onClick={handleSubmit}
-                                >
-                                    <ArrowUp className="w-4 h-4" />
-                                    <span className="sr-only">Send message</span>
-                                </Button>
-                            </motion.div>
-                        )}
-                    </AnimatePresence>
-                </div>
+                <button
+                    type="button"
+                    onClick={handleSubmit}
+                    disabled={disabled || !isValid || isLoading}
+                    className={cn(
+                        'self-end p-1 rounded transition-colors',
+                        isValid && !disabled && !isLoading
+                            ? 'text-primary hover:bg-primary/10'
+                            : 'text-gray-400 cursor-not-allowed'
+                    )}
+                    aria-label="메시지 전송"
+                >
+                    <Send className="w-5 h-5" />
+                </button>
             </div>
         </div>
     );
-}
+});
