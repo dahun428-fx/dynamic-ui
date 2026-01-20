@@ -2,6 +2,7 @@
 
 import { useAPISpecStore } from "@/store/api-spec-store";
 import { mockAuthAPISpec } from "@/lib/mock-api-specs";
+import { repairAPISpec } from "@/lib/api-repair";
 import { APISpecificationView } from "@/components/api-specification-view";
 import { SpecificationManager } from "@/components/specification-manager";
 import { ChangeHistory } from "@/components/change-history";
@@ -25,7 +26,9 @@ export default function Page() {
     schema: z.any(),
     onFinish: ({ object: result }) => {
       if (result) {
-        createSpec(result as any);
+        // LLM 출력 수정 (properties 문자열 파싱, $ref 제거, example 추가)
+        const repairedSpec = repairAPISpec(result);
+        createSpec(repairedSpec);
 
         // Add assistant message
         setChatMessages(prev => [
@@ -33,7 +36,7 @@ export default function Page() {
           {
             id: `msg-${Date.now()}`,
             role: 'assistant',
-            content: `API 설계서 "${result.title}"를 생성했습니다!`,
+            content: `API 설계서 "${repairedSpec.title}"를 생성했습니다!`,
             timestamp: new Date()
           }
         ]);

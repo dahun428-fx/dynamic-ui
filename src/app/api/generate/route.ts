@@ -2,6 +2,7 @@ import { google } from "@ai-sdk/google";
 import { streamObject } from "ai";
 import { z } from "zod";
 import { SYSTEM_PROMPT, generateCreateAPIPrompt } from "@/lib/api-prompts";
+import { repairAPISpec } from '@/lib/api-repair';
 
 // Allow streaming responses up to 30 seconds
 export const maxDuration = 30;
